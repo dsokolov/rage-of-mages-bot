@@ -1,0 +1,7 @@
+/rom-bot.exe
+/rom-proxy.exe
+/bin/
+/dist/
+/dumps/
+/bot.toml
+*.log
