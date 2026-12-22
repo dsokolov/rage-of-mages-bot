@@ -27,6 +27,7 @@ python .agents/skills/run-game-server/scripts/server.py restart
 - Идемпотентен: если сервер уже слушает 16415 — докликает застрявший диалог и вернёт `READY ... existing`.
 - `stop` завершает только владельца `0.0.0.0:16415` — не трогает прокси на `127.0.0.2:16415` и клиента.
 - `default.srv`, `passbase.txt`, `*.chr`, `famehall.dat` читаются/пишутся в каталоге установки: игра делает `SetCurrentDirectoryA(INSTALLDIR)`, запуск из `C:\Users\Public\romsrv\` CWD не изолирует.
+- `passbase.txt` для штатного входа (без патча): 4 строки на запись — логин, пароль, две неиспользуемые строки, переводы строк **CRLF**; например `test\r\ntest2\r\ntest\r\ntest\r\nbot\r\nbotpass\r\nbot\r\nbot\r\n`. Файл с одной строкой через пробел или с LF-переводами не разбирается — сервер отвечает `Incorrect password`. Подробности — `docs/reverse-engineering.md`.
 
 ## Когда запускать вручную
 
