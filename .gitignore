@@ -1,7 +1,24 @@
-/rom-bot.exe
-/rom-proxy.exe
+# Сборка и бинарники
 /bin/
 /dist/
+/rom-bot
+/rom-bot.exe
+/rom-proxy
+/rom-proxy.exe
+
+# Артефакты Go: тесты, покрытие, профили
+*.test
+*.out
+*.prof
+coverage.html
+
+# Дампы прокси-логгера (стенд реверса протокола)
 /dumps/
+
+# Локальная конфигурация и логи
 /bot.toml
 *.log
+
+# Служебные файлы ОС
+.DS_Store
+Thumbs.db
