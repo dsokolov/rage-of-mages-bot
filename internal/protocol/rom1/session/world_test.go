@@ -664,6 +664,188 @@ func TestReplayDump4InGame(t *testing.T) {
 	}
 }
 
+func TestClicksDump6(t *testing.T) {
+	c2s := readFrames(t, filepath.Join("..", "testdata", "clicks", "c2s.bin"))
+	s2c := readFrames(t, filepath.Join("..", "testdata", "clicks", "s2c.bin"))
+	if len(c2s) != 14 {
+		t.Fatalf("кадров c2s %d, ожидалось 14", len(c2s))
+	}
+	const hero game.EntityID = 0x068c
+	wantClicks := []struct {
+		cell game.Position
+		raw  []byte
+	}{
+		{game.Position{X: 67, Y: 64}, []byte{0x16, 0x86, 0x00, 0x81, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8c, 0x06}},
+		{game.Position{X: 63, Y: 65}, []byte{0x16, 0x7e, 0x00, 0x83, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8c, 0x06}},
+		{game.Position{X: 69, Y: 61}, []byte{0x16, 0x8a, 0x00, 0x7a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8c, 0x06}},
+		{game.Position{X: 7, Y: 8}, []byte{0x16, 0x0e, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8c, 0x06}},
+		{game.Position{X: 119, Y: 8}, []byte{0x16, 0xef, 0x00, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8c, 0x06}},
+		{game.Position{X: 7, Y: 121}, []byte{0x16, 0x0e, 0x00, 0xf2, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x8c, 0x06}},
+	}
+	for i, w := range wantClicks {
+		payload := framePayload(c2s[8+i])
+		if len(payload) != 17 {
+			t.Fatalf("клик #%d: длина %d, ожидалось 17", i+1, len(payload))
+		}
+		if !bytes.Equal(payload[:12], w.raw) {
+			t.Fatalf("клик #%d: %x, ожидалось %x", i+1, payload[:12], w.raw)
+		}
+		if !bytes.Equal(payload[12:], tickPacket()) {
+			t.Fatalf("клик #%d: тик в том же кадре %x", i+1, payload[12:])
+		}
+		pkts, err := codec.NewDecoder().Feed(payload)
+		if err != nil || len(pkts) != 2 || pkts[0].Type != 0x16 || pkts[1].Type != 0x64 {
+			t.Fatalf("клик #%d: пакеты %+v, ошибка %v", i+1, pkts, err)
+		}
+		p := pkts[0].Payload
+		if len(p) != 11 || !bytes.Equal(p[4:8], []byte{0, 0, 0, 0}) || p[8] != 1 {
+			t.Fatalf("клик #%d: хвост 0x16 %x", i+1, p)
+		}
+		if id := game.EntityID(binary.LittleEndian.Uint16(p[9:11])); id != hero {
+			t.Fatalf("клик #%d: юнит 0x%x, ожидалось 0x%x", i+1, id, hero)
+		}
+		cell := game.Position{
+			X: wireToCell(wordToWireCoord(binary.LittleEndian.Uint16(p[0:2]))),
+			Y: wireToCell(wordToWireCoord(binary.LittleEndian.Uint16(p[2:4]))),
+		}
+		if cell != w.cell {
+			t.Fatalf("клик #%d: клетка %+v, ожидалось %+v", i+1, cell, w.cell)
+		}
+		enc, err := encodeMoveOrder(hero, w.cell)
+		if err != nil {
+			t.Fatalf("encodeMoveOrder(%+v): %v", w.cell, err)
+		}
+		if !bytes.Equal(enc[5:], w.raw[5:]) {
+			t.Fatalf("хвост команды клетки %+v: %x, клик клиента %x", w.cell, enc[5:], w.raw[5:])
+		}
+		ex := binary.LittleEndian.Uint16(enc[1:3])
+		ey := binary.LittleEndian.Uint16(enc[3:5])
+		if ex%2 != 0 || ey%2 != 0 {
+			t.Fatalf("канонические слова клетки %+v нечётные: %d,%d", w.cell, ex, ey)
+		}
+		if wireToCell(wordToWireCoord(ex)) != w.cell.X || wireToCell(wordToWireCoord(ey)) != w.cell.Y {
+			t.Fatalf("канонические слова %d,%d не в клетке %+v", ex, ey, w.cell)
+		}
+	}
+
+	marker := markerFrameIndex(t, s2c)
+	var total int64
+	ticksInDump := 0
+	marks := 0
+	dec := codec.NewDecoder()
+	for i, raw := range s2c {
+		fp := framePayload(raw)
+		total += int64(len(fp))
+		pkts, err := dec.Feed(fp)
+		if err != nil {
+			t.Fatalf("разбор s2c: %v", err)
+		}
+		if i < marker {
+			continue
+		}
+		for _, p := range pkts {
+			if p.Type == 0x64 {
+				ticksInDump++
+			}
+			if p.Type == 0x6b || p.Type == 0x6d {
+				if game.EntityID(binary.LittleEndian.Uint16(p.Payload[0:2])) == hero {
+					marks++
+				}
+			}
+		}
+	}
+
+	s := newPipeSession(t, game.Config{Player: "Данас", Login: "test", Password: "test2"}, func(c net.Conn) error {
+		got, err := readRawFrame(c)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, c2s[0]) {
+			return fmt.Errorf("кадр логина не совпал с c2s.bin")
+		}
+		if err := writeAll(c, s2c[0]); err != nil {
+			return err
+		}
+		for i := 0; i < 6; i++ {
+			if _, err := readRawFrame(c); err != nil {
+				return fmt.Errorf("чтение шага входа %d: %w", i+1, err)
+			}
+		}
+		for i := 1; i < len(s2c); i++ {
+			if err := writeAll(c, s2c[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := s.Connect(ctx); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	if err := s.Join(ctx, "rom1"); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+
+	events := s.Events()
+	wu := readWorld(t, events)
+	if wu.Self != hero {
+		t.Fatalf("Self = 0x%x, ожидалось 0x%x", wu.Self, hero)
+	}
+	heroEnt, ok := findEntity(wu.Entities, hero)
+	if !ok {
+		t.Fatalf("в снимке нет своего героя 0x%x", hero)
+	}
+	if len(wu.Entities) != 952 || heroEnt.Pos != (game.Position{X: 66, Y: 62}) {
+		t.Fatalf("снимок: сущностей %d, герой %+v", len(wu.Entities), heroEnt.Pos)
+	}
+	if ticksInDump != 8725 || marks != 77 || marker != 12 {
+		t.Fatalf("поток: тиков %d, движений героя %d, маркер %d", ticksInDump, marks, marker)
+	}
+
+	var ticks, prev uint64
+	movedHero := 0
+	var lastHero game.Position
+	for ticks < uint64(ticksInDump) {
+		ev := readEvent(t, events)
+		switch e := ev.(type) {
+		case game.Tick:
+			if ticks > 0 && e.Value <= prev {
+				t.Fatalf("тик %d не больше предыдущего %d", e.Value, prev)
+			}
+			prev = e.Value
+			ticks++
+		case game.EntityMoved:
+			if e.ID == hero {
+				movedHero++
+				lastHero = e.Pos
+			}
+		case game.WorldUpdated:
+		case game.ChatMessage:
+		default:
+			t.Fatalf("неожиданное событие %T", ev)
+		}
+	}
+	if first := prev - ticks + 1; first != 7923 || prev != 16647 {
+		t.Fatalf("тики %d..%d, ожидалось 7923..16647", first, prev)
+	}
+	if movedHero != 25 || lastHero != (game.Position{X: 69, Y: 47}) {
+		t.Fatalf("EntityMoved героя: %d, последняя позиция %+v", movedHero, lastHero)
+	}
+
+	waitStreamOffset(t, s, total)
+	s.mu.Lock()
+	heroCell := s.world.entities[hero].cell()
+	lost := s.lostErr
+	s.mu.Unlock()
+	if lost != nil {
+		t.Fatalf("ошибка разбора потока: %v", lost)
+	}
+	if heroCell != (game.Position{X: 69, Y: 47}) {
+		t.Fatalf("итоговая клетка героя %+v", heroCell)
+	}
+}
+
 func TestSendMoveToFrameAndSay(t *testing.T) {
 	c2s, s2c := sessionFixtures(t)
 	marker := markerFrameIndex(t, s2c)
