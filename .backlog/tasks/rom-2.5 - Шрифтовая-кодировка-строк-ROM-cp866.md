@@ -1,10 +1,10 @@
 ---
 id: ROM-2.5
 title: Шрифтовая кодировка строк ROM (cp866)
-status: To Do
+status: Done
 assignee: []
 created_date: '2026-12-22T11:17:00Z'
-updated_date: '2026-12-22T11:27:00Z'
+updated_date: '2026-12-22T12:55:00Z'
 labels: []
 dependencies: []
 references:
@@ -24,5 +24,17 @@ ordinal: 3500
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Кодировка подтверждена по шрифту ROM.EXE (или экранному выводу клиента): таблица байт → символ покрывает ASCII и кириллицу; результат подтверждения (или уточнения) занесён в docs/reverse-engineering.md.
+- [x] #1 Кодировка подтверждена по шрифту ROM.EXE (или экранному выводу клиента): таблица байт → символ покрывает ASCII и кириллицу; результат подтверждения (или уточнения) занесён в docs/reverse-engineering.md.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Реализовано: internal/protocol/rom1/charset (Encode/Decode cp866, ошибка UnsupportedRuneError, MaxNameBytes=31). Подтверждение по шрифту ROM.EXE и font5.dat занесено в docs/reverse-engineering.md, оговорка «гипотеза» снята; тесты на «Рениеста», «пинг»/«понг», приветствие, ASCII, невыразимый символ — зелёные.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Кодировка строк rom1 подтверждена и реализована подпакетом charset; тесты и документация обновлены.
+<!-- SECTION:FINAL_SUMMARY:END -->

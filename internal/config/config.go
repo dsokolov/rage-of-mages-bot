@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"rom-bot/internal/protocol/rom1/charset"
 )
 
 // Config — конфигурация бота (см. bot.example.toml).
@@ -33,6 +35,9 @@ type Server struct {
 	Address string `toml:"address"`
 	// Game — id или имя игры в лобби; пусто — первая доступная.
 	Game string `toml:"game"`
+	// Login и Password — учётные данные для входа на сервер.
+	Login    string `toml:"login"`
+	Password string `toml:"password"`
 }
 
 // Load читает и проверяет конфиг по указанному пути.
@@ -63,6 +68,22 @@ func (c Config) validate() error {
 	}
 	if strings.TrimSpace(c.Server.Address) == "" {
 		errs = append(errs, errors.New("не задано server.address"))
+	}
+	if strings.TrimSpace(c.Server.Login) == "" {
+		errs = append(errs, errors.New("не задано server.login"))
+	}
+	if strings.TrimSpace(c.Server.Password) == "" {
+		errs = append(errs, errors.New("не задано server.password"))
+	}
+	if c.Server.Protocol == "rom1" && strings.TrimSpace(c.Bot.Name) != "" {
+		enc, err := charset.Encode(c.Bot.Name)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("bot.name: %w", err))
+		case len(enc) > charset.MaxNameBytes:
+			errs = append(errs, fmt.Errorf("bot.name: имя %q занимает %d байт в кодировке ROM, максимум %d",
+				c.Bot.Name, len(enc), charset.MaxNameBytes))
+		}
 	}
 	return errors.Join(errs...)
 }

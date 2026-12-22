@@ -47,7 +47,13 @@ func main() {
 		os.Exit(1)
 	}
 
-	client, err := protocol.New(cfg.Server.Protocol, game.Config{Address: cfg.Server.Address, Player: cfg.Bot.Name}, log)
+	client, err := protocol.New(cfg.Server.Protocol, game.Config{
+		Address:  cfg.Server.Address,
+		Player:   cfg.Bot.Name,
+		Login:    cfg.Server.Login,
+		Password: cfg.Server.Password,
+		Game:     cfg.Server.Game,
+	}, log)
 	if err != nil {
 		log.Error("не удалось создать клиента", "ошибка", err)
 		os.Exit(1)

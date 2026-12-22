@@ -10,6 +10,11 @@ type Config struct {
 	Address string
 	// Player — имя героя, под которым подключается бот.
 	Player string
+	// Login и Password — учётные данные для входа на сервер.
+	Login    string
+	Password string
+	// Game — id или имя игры из лобби; пусто — первая доступная.
+	Game string
 }
 
 // GameInfo — запись игры в лобби сервера.
