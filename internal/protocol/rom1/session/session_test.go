@@ -365,8 +365,9 @@ func TestJoinReplaySession(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 
+	events := s.Events()
 	select {
-	case ev := <-s.Events():
+	case ev := <-events:
 		j, ok := ev.(game.Joined)
 		if !ok {
 			t.Fatalf("первое событие %T, ожидалось Joined", ev)
@@ -376,6 +377,13 @@ func TestJoinReplaySession(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("событие Joined не доставлено")
+	}
+	wu, ok := readEvent(t, events).(game.WorldUpdated)
+	if !ok {
+		t.Fatal("после Joined ожидалось WorldUpdated")
+	}
+	if wu.Self != 0x0685 || len(wu.Entities) != 945 {
+		t.Fatalf("снимок: Self=0x%x, сущностей %d", wu.Self, len(wu.Entities))
 	}
 }
 
@@ -628,6 +636,12 @@ func TestEventBeforeReading(t *testing.T) {
 	if _, ok := readEvent(t, events).(game.Joined); !ok {
 		t.Fatal("ожидалось событие Joined")
 	}
+	if _, ok := readEvent(t, events).(game.WorldUpdated); !ok {
+		t.Fatal("после Joined ожидалось WorldUpdated")
+	}
+	if _, ok := readEvent(t, events).(game.Tick); !ok {
+		t.Fatal("после WorldUpdated ожидался Tick метки готовности")
+	}
 	if ev := readEvent(t, events); ev != (game.ChatMessage{Sender: "", Text: "система"}) {
 		t.Fatalf("системное сообщение: %#v", ev)
 	}
@@ -661,6 +675,12 @@ func TestServerCloseDisconnected(t *testing.T) {
 	events := s.Events()
 	if _, ok := readEvent(t, events).(game.Joined); !ok {
 		t.Fatal("ожидалось событие Joined")
+	}
+	if _, ok := readEvent(t, events).(game.WorldUpdated); !ok {
+		t.Fatal("после Joined ожидалось WorldUpdated")
+	}
+	if _, ok := readEvent(t, events).(game.Tick); !ok {
+		t.Fatal("после WorldUpdated ожидался Tick метки готовности")
 	}
 	ev := readEvent(t, events)
 	disc, ok := ev.(game.Disconnected)
@@ -818,6 +838,12 @@ func TestNamesAndChat(t *testing.T) {
 	events := s.Events()
 	if _, ok := readEvent(t, events).(game.Joined); !ok {
 		t.Fatal("ожидалось событие Joined")
+	}
+	if _, ok := readEvent(t, events).(game.WorldUpdated); !ok {
+		t.Fatal("после Joined ожидалось WorldUpdated")
+	}
+	if _, ok := readEvent(t, events).(game.Tick); !ok {
+		t.Fatal("после WorldUpdated ожидался Tick метки готовности")
 	}
 	ev := readEvent(t, events)
 	want := game.ChatMessage{Sender: "Рениеста", Text: "hello bot"}

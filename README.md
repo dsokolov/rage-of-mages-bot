@@ -75,6 +75,46 @@ go run ./cmd/rom-bot --config bot.example.toml
 необходимое (подключение, вход в игру, чат, отправленные реплики),
 подробности — с `--verbose`.
 
+## Сценарий follow на сервере rom1
+
+Бот-спутник входит в игру на оригинальном сервере и держит дистанцию
+`distance ± band` от героя хозяина (поиск по имени `scenario.master`).
+
+1. Запустить выделенный сервер (`ROM.EXE -internetserver`, порт 16415;
+   см. [docs/reverse-engineering.md](docs/reverse-engineering.md)) и
+   оригинальный клиент, который создаёт/входит в игру своим героем.
+2. Собрать `rom-bot.exe`:
+   `go build -o rom-bot.exe ./cmd/rom-bot`.
+3. Конфиг бота (`bot.toml`): имя бота — отдельный логин/пароль сервера,
+   `master` — имя героя клиента в игре (имя из профиля `0x02`):
+
+```toml
+[bot]
+name = "Спутник"
+scenario = "follow"
+data_dir = "data"
+
+[server]
+protocol = "rom1"
+transport = "tcp"
+address = "127.0.0.1:16415"
+game = ""
+login = "bot"
+password = "botpass"
+
+[scenario]
+master = "Рениеста"
+distance = 3
+band = 1
+```
+
+4. Запустить `rom-bot.exe --config bot.toml` (для подробного лога —
+   `--verbose`). Бот войдёт в уже идущую игру, получит снимок мира и
+   начнёт двигаться к кольцу вокруг героя `master`; `MoveTo` уходит
+   командой `0x16` с тиком `0x64=1` только при смене цели (дедупликация
+   в `follow`). Учётные записи сервера задаются в `passbase.txt` (4 строки
+   на запись, CRLF).
+
 ## Транспорт DirectPlay
 
 Кроме TCP (`transport = "tcp"`, по умолчанию) клиент `rom1` умеет входить в

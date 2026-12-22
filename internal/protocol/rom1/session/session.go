@@ -63,6 +63,8 @@ type Session struct {
 	joinText    string
 	streamBytes int64
 	lostErr     error
+	snapshot    []codec.Packet
+	world       *worldState
 
 	writeMu sync.Mutex
 
@@ -243,6 +245,8 @@ func (s *Session) Join(ctx context.Context, _ string) error {
 	}
 	s.state = stateJoining
 	s.joinText = ""
+	s.snapshot = nil
+	s.world = nil
 	s.mu.Unlock()
 
 	frames, err := s.joinFrames()
@@ -350,15 +354,22 @@ var profileTemplate = []byte{
 	0x01, 0x00, 0x00, 0x00,
 }
 
-// Send отправляет действие в игру; поддерживается только Say (0x91).
+// Send отправляет действие в игру: чат (0x91) или приказ движения (0x16).
 func (s *Session) Send(ctx context.Context, a game.Action) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	say, ok := a.(game.Say)
-	if !ok {
+	switch act := a.(type) {
+	case game.Say:
+		return s.sendSay(act)
+	case game.MoveTo:
+		return s.sendMoveTo(act)
+	default:
 		return fmt.Errorf("rom1: действие %T не поддерживается", a)
 	}
+}
+
+func (s *Session) sendSay(say game.Say) error {
 	text, err := charset.Encode(say.Text)
 	if err != nil {
 		return fmt.Errorf("rom1: текст сообщения: %w", err)
@@ -391,6 +402,72 @@ func (s *Session) Send(ctx context.Context, a game.Action) error {
 	return nil
 }
 
+func moveOrderErr(format string, args ...any) error {
+	return fmt.Errorf("rom1: приказ движения: "+format, args...)
+}
+
+func (s *Session) sendMoveTo(m game.MoveTo) error {
+	s.mu.Lock()
+	st := s.state
+	lost := s.lostErr
+	var self game.EntityID
+	inBounds := false
+	if st == stateInGame && s.world != nil {
+		self = s.world.self
+		inBounds = s.world.cellInBounds(m.To)
+	}
+	s.mu.Unlock()
+
+	if st != stateInGame {
+		if st == stateClosed && lost != nil {
+			return moveOrderErr("соединение потеряно: %w", lost)
+		}
+		if st == stateClosed {
+			return moveOrderErr("%s", "клиент закрыт")
+		}
+		return moveOrderErr("%s", "отправка возможна только в игре")
+	}
+	if self == 0 {
+		return moveOrderErr("%s", "свой юнит ещё не известен")
+	}
+	if m.Unit != self {
+		return moveOrderErr("юнит %d не является своим", m.Unit)
+	}
+	if !inBounds {
+		return moveOrderErr("клетка (%d, %d) вне границ карты", m.To.X, m.To.Y)
+	}
+	pkt, err := encodeMoveOrder(self, m.To)
+	if err != nil {
+		return moveOrderErr("кодирование: %v", err)
+	}
+	if err := s.writeFrame(append(pkt, tickPacket()...)); err != nil {
+		return moveOrderErr("отправка: %w", err)
+	}
+	return nil
+}
+
+// encodeMoveOrder собирает пакет 0x16: слова координат полклеточной сетки,
+// N=1 и слово unit id.
+func encodeMoveOrder(unit game.EntityID, to game.Position) ([]byte, error) {
+	if unit > 0xffff {
+		return nil, fmt.Errorf("id юнита %d не помещается в слово", unit)
+	}
+	xw, ok := wireCoordToWord(cellToWire(to.X))
+	if !ok {
+		return nil, fmt.Errorf("клетка (%d, %d) не представима в слове координаты", to.X, to.Y)
+	}
+	yw, ok := wireCoordToWord(cellToWire(to.Y))
+	if !ok {
+		return nil, fmt.Errorf("клетка (%d, %d) не представима в слове координаты", to.X, to.Y)
+	}
+	payload := make([]byte, 11)
+	binary.LittleEndian.PutUint16(payload[0:2], xw)
+	binary.LittleEndian.PutUint16(payload[2:4], yw)
+	payload[8] = 1
+	binary.LittleEndian.PutUint16(payload[9:11], uint16(unit))
+	return encodePacket(0x16, payload)
+}
+
 // Events возвращает поток событий; канал закрывается при остановке сессии.
 func (s *Session) Events() <-chan game.Event { return s.eventsCh }
 
@@ -420,6 +497,7 @@ func (s *Session) abort() {
 		s.state = stateClosed
 		c := s.conn
 		s.conn = nil
+		s.snapshot = nil
 		s.mu.Unlock()
 
 		s.qMu.Lock()
@@ -467,6 +545,7 @@ func (s *Session) handleStreamError(err error) {
 	s.lostErr = err
 	c := s.conn
 	s.conn = nil
+	s.snapshot = nil
 	s.mu.Unlock()
 	if c != nil {
 		_ = c.Close()
@@ -482,7 +561,33 @@ func (s *Session) handleStreamError(err error) {
 	s.finishEvents(game.Disconnected{Err: err})
 }
 
+func (s *Session) bufferSnapshot(pkt codec.Packet) {
+	switch pkt.Type {
+	case 0x03, 0x0b, 0x0e:
+		return
+	}
+	s.mu.Lock()
+	if s.state == stateJoining {
+		s.snapshot = append(s.snapshot, pkt)
+	}
+	s.mu.Unlock()
+}
+
+func (s *Session) applyWorldPacket(pkt codec.Packet) {
+	s.mu.Lock()
+	if s.state != stateInGame || s.world == nil {
+		s.mu.Unlock()
+		return
+	}
+	evs := s.world.update(pkt)
+	s.mu.Unlock()
+	for _, ev := range evs {
+		s.pushEvent(ev)
+	}
+}
+
 func (s *Session) handlePacket(pkt codec.Packet) {
+	s.bufferSnapshot(pkt)
 	switch pkt.Type {
 	case 0x96:
 		id, text := parseStringPacket(pkt)
@@ -490,7 +595,14 @@ func (s *Session) handlePacket(pkt codec.Packet) {
 		if s.state != stateClosed {
 			s.names[id] = text
 		}
+		var evs []game.Event
+		if s.state == stateInGame && s.world != nil {
+			evs = s.world.update(pkt)
+		}
 		s.mu.Unlock()
+		for _, ev := range evs {
+			s.pushEvent(ev)
+		}
 
 	case 0x91:
 		id, text := parseStringPacket(pkt)
@@ -534,6 +646,7 @@ func (s *Session) handlePacket(pkt codec.Packet) {
 		text := s.authText
 		if st == stateJoining {
 			text = s.joinText
+			s.snapshot = nil
 		}
 		s.mu.Unlock()
 		switch st {
@@ -547,13 +660,22 @@ func (s *Session) handlePacket(pkt codec.Packet) {
 		s.mu.Lock()
 		if s.state == stateJoining {
 			s.state = stateInGame
+			pkts := s.snapshot
+			s.snapshot = nil
+			w := newWorldState(func(id uint16) string { return s.names[id] }, s.cfg.Player)
+			s.world = w
+			self, entities := w.applySnapshot(pkts)
 			gi := s.gameInfo()
 			s.mu.Unlock()
 			s.pushEvent(game.Joined{Game: gi})
+			s.pushEvent(game.WorldUpdated{Self: self, Entities: entities})
 			deliver(s.joinCh, joinResult{})
 			return
 		}
 		s.mu.Unlock()
+
+	default:
+		s.applyWorldPacket(pkt)
 	}
 }
 
