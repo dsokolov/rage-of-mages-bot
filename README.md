@@ -24,6 +24,7 @@
 - `internal/revproxy` — TCP-прокси-логгер для стенда реверса протокола.
 - `cmd/rom-bot` — исполняемый файл бота.
 - `cmd/rom-proxy` — исполняемый файл прокси-логгера.
+- `cmd/rom-dp-bridge` — 32-битный мост DirectPlay для транспорта `directplay`.
 - `data/` — локальная база (пока пустая, см. [data/README.md](data/README.md)).
 
 ## Сборка и тесты
@@ -40,6 +41,7 @@ go test ./...
 ```sh
 go build -o rom-bot.exe ./cmd/rom-bot
 go build -o rom-proxy.exe ./cmd/rom-proxy
+GOOS=windows GOARCH=386 go build -o rom-dp-bridge.exe ./cmd/rom-dp-bridge
 ```
 
 Версия бота в приветствии задаётся при сборке:
@@ -72,6 +74,45 @@ go run ./cmd/rom-bot --config bot.example.toml
 Логи пишутся в консоль одним потоком: в обычном режиме только
 необходимое (подключение, вход в игру, чат, отправленные реплики),
 подробности — с `--verbose`.
+
+## Транспорт DirectPlay
+
+Кроме TCP (`transport = "tcp"`, по умолчанию) клиент `rom1` умеет входить в
+DirectPlay-сессию, поднятую из меню `ROM.EXE` («Сетевая игра» → хостинг).
+DirectPlay на Windows 11 доступен только 32-битным процессам, поэтому бот
+сам запускает сайдкар-мост `rom-dp-bridge.exe` (сборка выше) и общается с
+ним по loopback теми же кадрами `rom1`.
+
+Требования: Windows x64 с установленным 32-битным DirectPlay (файл
+`C:\Windows\SysWOW64\dplayx.dll`, провайдер «Internet TCP/IP Connection
+For DirectPlay»), `ROM.EXE` с сессией, поднятой хостом (адрес хоста — из
+`server.address`, без порта).
+
+Настройка `[server]`:
+
+```toml
+[server]
+protocol = "rom1"
+address = "127.0.0.1"
+transport = "directplay"
+# имя сессии хоста; пусто — единственная доступная сессия
+session = ""
+# путь к мосту; пусто — rom-dp-bridge.exe рядом с rom-bot.exe
+bridge = ""
+login = "test"
+password = "test"
+```
+
+Порядок: собрать `rom-dp-bridge.exe` рядом с `rom-bot.exe` (или указать
+`bridge`), поднять сессию в `ROM.EXE` и запустить бота. Мост входит в
+сессию как игрок с именем `bot.name`; если сессий несколько — укажите
+`session`, иначе Connect вернёт ошибку со списком имён.
+
+Диагностический дамп моста: флаг `-dump <dir>` сохраняет сырые сообщения
+(`raw-c2s.bin`, `raw-s2c.bin` — запись `u32 длина + байты`) и канонические
+кадры `rom1` (`frames-c2s.bin`, `frames-s2c.bin`). Мост можно запустить
+вручную для захвата, указав `-addr` любого локального TCP-приёмника,
+`-host`, `-player` и `-dump <dir>`.
 
 ## Прокси-логгер (стенд реверса)
 

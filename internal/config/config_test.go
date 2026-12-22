@@ -183,6 +183,15 @@ func TestLoadExampleConfig(t *testing.T) {
 	if cfg.Scenario.Master != "Хозяин" || cfg.Scenario.Distance != 3 || cfg.Scenario.Band != 1 {
 		t.Fatalf("в примере параметры follow = %+v", cfg.Scenario)
 	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`# transport = "directplay"`, `# session =`, `# bridge =`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("в bot.example.toml нет закомментированного примера %q", want)
+		}
+	}
 }
 
 func followConfigBlock(master, distance, band, protocol string) string {
@@ -283,6 +292,121 @@ password = "test"
 			}
 			if tc.wantDist != 0 && cfg.Scenario.Distance != tc.wantDist {
 				t.Fatalf("distance = %d", cfg.Scenario.Distance)
+			}
+		})
+	}
+}
+
+func transportConfig(protocol, transport, address, extra string) string {
+	tr := ""
+	if transport != "" {
+		tr = "transport = \"" + transport + "\"\n"
+	}
+	return `
+[bot]
+name = "helper-bot"
+scenario = "greeter"
+
+[server]
+protocol = "` + protocol + `"
+address = "` + address + `"
+login = "test"
+password = "test"
+` + tr + extra
+}
+
+func TestLoadRom1Transport(t *testing.T) {
+	cases := []struct {
+		name             string
+		protocol         string
+		transport        string
+		address          string
+		extra            string
+		wantErr          string
+		wantTransport    string
+		wantSession      string
+		wantBridge       string
+	}{
+		{
+			name:          "старый конфиг без транспорта",
+			protocol:      "rom1",
+			address:       "127.0.0.1:16415",
+			wantTransport: "tcp",
+		},
+		{
+			name:      "неизвестный транспорт",
+			protocol:  "rom1",
+			transport: "ipx",
+			address:   "127.0.0.1:16415",
+			wantErr:   "server.transport",
+		},
+		{
+			name:          "fake игнорирует транспорт",
+			protocol:      "fake",
+			transport:     "ipx",
+			address:       "не адрес",
+			wantTransport: "ipx",
+		},
+		{
+			name:          "корректный адрес tcp",
+			protocol:      "rom1",
+			transport:     "tcp",
+			address:       "127.0.0.1:16415",
+			wantTransport: "tcp",
+		},
+		{
+			name:      "адрес tcp без порта",
+			protocol:  "rom1",
+			transport: "tcp",
+			address:   "127.0.0.1",
+			wantErr:   "server.address",
+		},
+		{
+			name:          "корректный адрес directplay",
+			protocol:      "rom1",
+			transport:     "directplay",
+			address:       "127.0.0.1",
+			extra:         "session = \"Игра\"\nbridge = \"C:\\\\tmp\\\\rom-dp-bridge.exe\"\n",
+			wantTransport: "directplay",
+			wantSession:   "Игра",
+			wantBridge:    "C:\\tmp\\rom-dp-bridge.exe",
+		},
+		{
+			name:      "адрес directplay с портом",
+			protocol:  "rom1",
+			transport: "directplay",
+			address:   "127.0.0.1:16415",
+			wantErr:   "server.address",
+		},
+		{
+			name:          "пустой bridge допустим",
+			protocol:      "rom1",
+			transport:     "directplay",
+			address:       "127.0.0.1",
+			wantTransport: "directplay",
+			wantBridge:    "",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, transportConfig(tc.protocol, tc.transport, tc.address, tc.extra)))
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatal("ожидалась ошибка проверки транспорта")
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("в ошибке нет %q: %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if cfg.Server.Transport != tc.wantTransport {
+				t.Fatalf("transport = %q, ожидался %q", cfg.Server.Transport, tc.wantTransport)
+			}
+			if cfg.Server.Session != tc.wantSession || cfg.Server.Bridge != tc.wantBridge {
+				t.Fatalf("session=%q bridge=%q", cfg.Server.Session, cfg.Server.Bridge)
 			}
 		})
 	}

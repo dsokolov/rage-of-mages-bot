@@ -49,11 +49,14 @@ func main() {
 	}
 
 	client, err := protocol.New(cfg.Server.Protocol, game.Config{
-		Address:  cfg.Server.Address,
-		Player:   cfg.Bot.Name,
-		Login:    cfg.Server.Login,
-		Password: cfg.Server.Password,
-		Game:     cfg.Server.Game,
+		Address:   cfg.Server.Address,
+		Player:    cfg.Bot.Name,
+		Login:     cfg.Server.Login,
+		Password:  cfg.Server.Password,
+		Game:      cfg.Server.Game,
+		Transport: cfg.Server.Transport,
+		Session:   cfg.Server.Session,
+		Bridge:    cfg.Server.Bridge,
 	}, log)
 	if err != nil {
 		log.Error("не удалось создать клиента", "ошибка", err)

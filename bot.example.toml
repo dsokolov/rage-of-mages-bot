@@ -21,6 +21,17 @@ game = ""
 # Учётные данные сервера: обязательны, непустые (пробелы не считаются).
 login = "test"
 password = "test"
+# Транспорт rom1: tcp (по умолчанию) или directplay. Для fake игнорируется.
+# transport = "tcp"
+#
+# DirectPlay — вход в сессию, поднятую из меню ROM.EXE; нужен 32-битный мост
+# rom-dp-bridge.exe (см. README.md). address — хост без порта, session — имя
+# сессии (пусто — единственная доступная), bridge — путь к мосту (пусто —
+# rom-dp-bridge.exe рядом с rom-bot.exe).
+# transport = "directplay"
+# address = "127.0.0.1"
+# session = "Игра"
+# bridge = ""
 
 # Параметры сценария follow (для greeter и ping-pong секция не обязательна).
 [scenario]

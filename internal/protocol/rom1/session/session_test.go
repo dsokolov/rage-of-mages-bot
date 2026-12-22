@@ -825,3 +825,37 @@ func TestNamesAndChat(t *testing.T) {
 		t.Fatalf("эхо: %#v, ожидалось %#v", ev, want)
 	}
 }
+
+func TestTransportSelection(t *testing.T) {
+	cases := []struct {
+		name      string
+		transport string
+		bridge    string
+		host      string
+		player    string
+		wantErr   string
+	}{
+		{"directplay без моста", "directplay", filepath.Join(t.TempDir(), "нет.exe"), "127.0.0.1", "Бот", "мост DirectPlay"},
+		{"неизвестный транспорт", "ipx", "", "127.0.0.1:16415", "Бот", "неизвестный транспорт"},
+		{"tcp по умолчанию", "", "", "127.0.0.1:1", "Бот", "подключение к"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New(game.Config{
+				Address:   tc.host,
+				Player:    tc.player,
+				Login:     "test",
+				Password:  "test",
+				Transport: tc.transport,
+				Bridge:    tc.bridge,
+			}, testLogger())
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			err := s.Connect(ctx)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("ожидалась ошибка %q, получено: %v", tc.wantErr, err)
+			}
+			_ = s.Close()
+		})
+	}
+}

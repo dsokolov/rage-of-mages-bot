@@ -15,6 +15,12 @@ type Config struct {
 	Password string
 	// Game — id или имя игры из лобби; пусто — первая доступная.
 	Game string
+	// Transport — транспорт rom1: tcp или directplay.
+	Transport string
+	// Session — имя DirectPlay-сессии; пусто — единственная доступная.
+	Session string
+	// Bridge — путь к мосту rom-dp-bridge; пусто — рядом с исполняемым файлом.
+	Bridge string
 }
 
 // GameInfo — запись игры в лобби сервера.

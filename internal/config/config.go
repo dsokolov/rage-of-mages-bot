@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -39,6 +40,12 @@ type Server struct {
 	// Login и Password — учётные данные для входа на сервер.
 	Login    string `toml:"login"`
 	Password string `toml:"password"`
+	// Transport — транспорт rom1: tcp (по умолчанию) или directplay.
+	Transport string `toml:"transport"`
+	// Session — имя сессии DirectPlay-хоста; пусто — единственная доступная.
+	Session string `toml:"session"`
+	// Bridge — путь к 32-битному мосту rom-dp-bridge.exe; пусто — рядом с ботом.
+	Bridge string `toml:"bridge"`
 }
 
 // Scenario — параметры сценария поведения.
@@ -59,6 +66,9 @@ func Load(path string) (Config, error) {
 	}
 	if cfg.Bot.DataDir == "" {
 		cfg.Bot.DataDir = "data"
+	}
+	if cfg.Server.Protocol == "rom1" && strings.TrimSpace(cfg.Server.Transport) == "" {
+		cfg.Server.Transport = "tcp"
 	}
 	if err := cfg.validate(); err != nil {
 		return Config{}, fmt.Errorf("конфиг %s: %w", path, err)
@@ -91,10 +101,40 @@ func (c Config) validate() error {
 			errs = append(errs, err)
 		}
 	}
+	if c.Server.Protocol == "rom1" {
+		errs = append(errs, c.validateRom1Transport()...)
+	}
 	if c.Bot.Scenario == "follow" {
 		errs = append(errs, c.validateFollow()...)
 	}
 	return errors.Join(errs...)
+}
+
+func (c Config) validateRom1Transport() []error {
+	var errs []error
+	transport := c.Server.Transport
+	if strings.TrimSpace(transport) == "" {
+		transport = "tcp"
+	}
+	addr := strings.TrimSpace(c.Server.Address)
+	switch transport {
+	case "tcp":
+		if addr != "" {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil || host == "" || port == "" {
+				errs = append(errs, fmt.Errorf("server.address: для транспорта tcp нужен адрес host:port, получено %q", c.Server.Address))
+			}
+		}
+	case "directplay":
+		if addr != "" {
+			if host, _, err := net.SplitHostPort(addr); err == nil || host != "" || strings.Contains(addr, ":") {
+				errs = append(errs, fmt.Errorf("server.address: для транспорта directplay нужен хост без порта, получено %q", c.Server.Address))
+			}
+		}
+	default:
+		errs = append(errs, fmt.Errorf("server.transport: неизвестный транспорт %q (допустимо tcp, directplay)", c.Server.Transport))
+	}
+	return errs
 }
 
 func (c Config) validateFollow() []error {

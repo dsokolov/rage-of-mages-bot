@@ -5,6 +5,7 @@
 /rom-bot.exe
 /rom-proxy
 /rom-proxy.exe
+/rom-dp-bridge.exe
 
 # Артефакты Go: тесты, покрытие, профили
 *.test

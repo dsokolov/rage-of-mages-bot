@@ -100,7 +100,13 @@ func New(cfg game.Config, log *slog.Logger) *Session {
 		pumpDone:    make(chan struct{}),
 	}
 	s.dial = func(ctx context.Context, addr string) (conn, error) {
-		return transport.Dial(ctx, addr)
+		return transport.Open(ctx, transport.Options{
+			Transport: cfg.Transport,
+			Host:      addr,
+			Session:   cfg.Session,
+			Player:    cfg.Player,
+			Bridge:    cfg.Bridge,
+		})
 	}
 	go s.pump()
 	return s

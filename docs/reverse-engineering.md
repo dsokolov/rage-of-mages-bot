@@ -594,3 +594,49 @@ msg 0x445), `-session"..."`, `-map"..."`, `-ip"x.x.x.x"`, `-serverid N`,
 - Адаптер `rom1` реализован (логин 0x0c, профиль 0x02, шаги 0x48/0x04/0x46,
   тик 0x64, приём мира, чат 0x91) — change `rom1-minimal-client`
   (ROM-2.1..ROM-2.5).
+
+## DirectPlay-транспорт (change `rom1-directplay-transport`)
+
+- На Windows 11 DirectPlay есть только в 32-битном виде: `dplayx.dll` из
+  SysWOW64, COM-объекты зарегистрированы в WOW6432Node; 32-битный процесс
+  создаёт `IDirectPlay4A` (`CLSID_DirectPlay` {d1eb6d20-8923-11d0-9d97-00a0c90a43cb},
+  IID {0ab1c531-4745-11d1-a7a1-0000f803abfc}) и `IDirectPlayLobby3A`
+  (`CLSID_DirectPlayLobby` {2fe8f810-b2a5-11d0-a787-0000f803abfc},
+  IID {2db72491-652c-11d1-a7a8-0000f803abfc}).
+- Подключение: `IDirectPlayLobby3A::CreateCompoundAddress` с элементами
+  `DPAID_ServiceProvider` = `DPSPGUID_TCPIP` {36e95ee0-8577-11cf-960c-0080c7534e82}
+  и `DPAID_INet` = хост (ANSI-строка с NUL) → `IDirectPlay4A::InitializeConnection`;
+  далее `EnumSessions` (колбэк с `DPSESSIONDESC2`, имя и `guidInstance`),
+  `Open(DPOPEN_JOIN)`, `CreatePlayer` (DPNAME, ANSI), `GetCaps`, `Send`
+  (`DPSEND_GUARANTEED`, `DPID_SERVERPLAYER = 1`), `Receive` (опрос,
+  `DPERR_NOMESSAGES = 0x887700BE`).
+- Смещения методов vtable (IDirectPlay4A): Close=4, CreatePlayer=6,
+  EnumSessions=13, GetCaps=14, Open=24, Receive=25, Send=26,
+  InitializeConnection=38; IDirectPlayLobby3A: CreateCompoundAddress=14.
+- Раскладка 386: `DPSESSIONDESC2` — 80 байт (guidInstance +8, lpszSessionName
+  +48), `DPNAME` — 16 байт, `DPCAPS` — 40 байт (dwFlags +4),
+  `DPCOMPOUNDADDRESSELEMENT` — 24 байта.
+- Режимы доставки: если `GetCaps & 0x40`, заголовок кадра передаётся как есть;
+  иначе мост скрыто ведёт клиентский seq/ACK-слой (seq в первом dword
+  заголовка с 1, отдельные 8-байтные ACK: `u32 seq + 4 нулевых байта`,
+  повтор по таймауту 500 мс; дубликаты подтверждаются без доставки, разрыв
+  последовательности ждёт повтора). Наверх в обоих режимах идут канонические
+  кадры rom1.
+- Проверено на этой машине 32-битным `rom-dp-bridge.exe` (без GUI-хоста):
+  `CoInitializeEx` (STA), `CoCreateInstance` для `IDirectPlay4A` и
+  `IDirectPlayLobby3A`, `CreateCompoundAddress` (адрес 90 байт),
+  `InitializeConnection` и `EnumSessions` возвращают `S_OK`; при отсутствии
+  сессий мост завершается с ошибкой «на хосте нет доступных сессий
+  DirectPlay». Колбэк `EnumSessions` обязан вернуть `FALSE` на вызове с
+  `lpThisSD == NULL` (таймаут), иначе перечисление зацикливается; реальный
+  `dplayx` тратит на перечисление ~5 с (провайдерский `dwTimeout`), параметр
+  `dwTimeout` вызова не соблюдается. Сигнатура `CreatePlayer` по dplay.h:
+  `(LPDPID lpidPlayer, LPDPNAME lpPlayerName, HANDLE hEvent, LPVOID lpData,
+  DWORD dwDataSize, DWORD dwFlags)` — сначала выходной id, затем имя.
+- **Не подтверждено живым зондом** (задачи 1.4, 1.6, 4.1 change
+  `rom1-directplay-transport`; нужен интерактивный запуск `ROM.EXE`):
+  фактический бит `0x40` у `dpwsockx`, точный формат ACK, значения b4..b7 в
+  DP-сообщениях, кодировка `DPNAME` (принята cp1251), `Open`/`CreatePlayer`/
+  `Send`/`Receive` на живой сессии, верхний handshake GUI-хоста и имя сессии
+  по умолчанию. Диагностический дамп моста (`-dump <dir>`) и трассировка
+  `ROM_DP_DEBUG=1` в мост предназначены для этого зонда.
