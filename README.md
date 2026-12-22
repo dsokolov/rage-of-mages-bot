@@ -82,8 +82,10 @@ go run ./cmd/rom-bot --config bot.example.toml
 go run ./cmd/rom-proxy -listen 127.0.0.1:7411 -target 127.0.0.1:<порт-сервера> -out dumps
 ```
 
-Запущенный сервер: `ROM.EXE -startserver`, клиент направляется на
-`127.0.0.1:7411`. Флаги: `-listen` (по умолчанию `127.0.0.1:7411`),
+Запущенный сервер: `ROM.EXE -internetserver`, клиент направляется на
+`127.0.0.1:7411`. Подробности стенда и результаты реверса —
+в [docs/reverse-engineering.md](docs/reverse-engineering.md).
+Флаги: `-listen` (по умолчанию `127.0.0.1:7411`),
 `-target` (обязательный), `-out` (по умолчанию `dumps`), `-verbose`.
 
 Каждое соединение — отдельный каталог `dumps/<дата-время>-<номер>/`:
