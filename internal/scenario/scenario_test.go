@@ -6,13 +6,14 @@ import (
 	"testing"
 
 	"rom-bot/internal/scenario"
+	_ "rom-bot/internal/scenario/follow"
 	_ "rom-bot/internal/scenario/greeter"
 	_ "rom-bot/internal/scenario/pingpong"
 )
 
 func TestRegistry(t *testing.T) {
 	names := scenario.Names()
-	for _, want := range []string{"greeter", "ping-pong"} {
+	for _, want := range []string{"follow", "greeter", "ping-pong"} {
 		if !slices.Contains(names, want) {
 			t.Fatalf("в реестре нет сценария %q: %v", want, names)
 		}

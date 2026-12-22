@@ -177,4 +177,113 @@ func TestLoadExampleConfig(t *testing.T) {
 	if cfg.Server.Login == "" || cfg.Server.Password == "" {
 		t.Fatalf("в примере нет учётных данных: %+v", cfg.Server)
 	}
+	if cfg.Bot.Scenario != "follow" {
+		t.Fatalf("в примере сценарий = %q, ожидался follow", cfg.Bot.Scenario)
+	}
+	if cfg.Scenario.Master != "Хозяин" || cfg.Scenario.Distance != 3 || cfg.Scenario.Band != 1 {
+		t.Fatalf("в примере параметры follow = %+v", cfg.Scenario)
+	}
+}
+
+func followConfigBlock(master, distance, band, protocol string) string {
+	return `
+[bot]
+name = "helper-bot"
+scenario = "follow"
+
+[server]
+protocol = "` + protocol + `"
+address = "127.0.0.1:7410"
+login = "test"
+password = "test"
+
+[scenario]
+master = "` + master + `"
+distance = ` + distance + `
+band = ` + band + `
+`
+}
+
+func TestLoadFollowScenario(t *testing.T) {
+	cases := []struct {
+		name     string
+		content  string
+		wantErr  string
+		wantDist int
+	}{
+		{
+			name:     "корректные параметры",
+			content:  followConfigBlock("Хозяин", "3", "1", "fake"),
+			wantDist: 3,
+		},
+		{
+			name:    "пустое имя хозяина",
+			content: followConfigBlock("", "3", "1", "fake"),
+			wantErr: "scenario.master",
+		},
+		{
+			name:    "имя хозяина из пробелов",
+			content: followConfigBlock("   ", "3", "1", "fake"),
+			wantErr: "scenario.master",
+		},
+		{
+			name:    "дистанция меньше 1",
+			content: followConfigBlock("Хозяин", "0", "0", "fake"),
+			wantErr: "scenario.distance",
+		},
+		{
+			name:    "отрицательный допуск",
+			content: followConfigBlock("Хозяин", "3", "-1", "fake"),
+			wantErr: "scenario.band",
+		},
+		{
+			name:    "допуск не меньше дистанции",
+			content: followConfigBlock("Хозяин", "3", "3", "fake"),
+			wantErr: "scenario.band",
+		},
+		{
+			name:    "rom1: имя хозяина длиннее 31 байта",
+			content: followConfigBlock(strings.Repeat("а", 32), "3", "1", "rom1"),
+			wantErr: "scenario.master",
+		},
+		{
+			name:    "rom1: невыразимый символ в имени хозяина",
+			content: followConfigBlock("хо…", "3", "1", "rom1"),
+			wantErr: "scenario.master",
+		},
+		{
+			name: "другому сценарию секция не нужна",
+			content: `
+[bot]
+name = "helper-bot"
+scenario = "greeter"
+
+[server]
+protocol = "fake"
+address = "127.0.0.1:7410"
+login = "test"
+password = "test"
+`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(writeConfig(t, tc.content))
+			if tc.wantErr != "" {
+				if err == nil {
+					t.Fatal("ожидалась ошибка проверки сценария")
+				}
+				if !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("в ошибке нет %q: %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if tc.wantDist != 0 && cfg.Scenario.Distance != tc.wantDist {
+				t.Fatalf("distance = %d", cfg.Scenario.Distance)
+			}
+		})
+	}
 }

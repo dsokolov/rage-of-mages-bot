@@ -17,6 +17,7 @@ import (
 
 	_ "rom-bot/internal/protocol/fake"
 	_ "rom-bot/internal/protocol/rom1"
+	_ "rom-bot/internal/scenario/follow"
 	_ "rom-bot/internal/scenario/greeter"
 	_ "rom-bot/internal/scenario/pingpong"
 )

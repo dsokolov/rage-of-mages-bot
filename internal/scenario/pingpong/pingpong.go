@@ -16,7 +16,7 @@ type Scenario struct {
 	botName string
 }
 
-func New(d scenario.Deps) scenario.Scenario {
+func New(d scenario.Deps) scenario.Behavior {
 	return &Scenario{botName: d.BotName}
 }
 
@@ -27,7 +27,7 @@ var replies = map[string]string{
 	"ping": "pong",
 }
 
-func (s *Scenario) Handle(ev game.Event) []game.Action {
+func (s *Scenario) OnEvent(_ game.WorldView, ev game.Event) []game.Order {
 	msg, ok := ev.(game.ChatMessage)
 	if !ok || msg.Sender == s.botName {
 		return nil
@@ -36,5 +36,5 @@ func (s *Scenario) Handle(ev game.Event) []game.Action {
 	if !ok {
 		return nil
 	}
-	return []game.Action{game.Say{Text: reply}}
+	return []game.Order{game.Say{Text: reply}}
 }

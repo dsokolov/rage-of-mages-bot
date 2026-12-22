@@ -12,7 +12,7 @@ func TestGreeterSaysHelloOnJoin(t *testing.T) {
 	if sc.Name() != "greeter" {
 		t.Fatalf("имя сценария = %q", sc.Name())
 	}
-	acts := sc.Handle(game.Joined{Game: game.GameInfo{Name: "Игра"}})
+	acts := sc.OnEvent(nil, game.Joined{Game: game.GameInfo{Name: "Игра"}})
 	if len(acts) != 1 {
 		t.Fatalf("действий = %d, ожидалось 1", len(acts))
 	}
@@ -23,7 +23,7 @@ func TestGreeterSaysHelloOnJoin(t *testing.T) {
 	if say.Text != "Привет, бот helper-bot 1.2.3 подключился" {
 		t.Fatalf("текст = %q", say.Text)
 	}
-	if acts := sc.Handle(game.ChatMessage{Sender: "Tester", Text: "привет"}); len(acts) != 0 {
+	if acts := sc.OnEvent(nil, game.ChatMessage{Sender: "Tester", Text: "привет"}); len(acts) != 0 {
 		t.Fatalf("на чат действий = %d, ожидалось 0", len(acts))
 	}
 }

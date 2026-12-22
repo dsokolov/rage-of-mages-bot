@@ -22,7 +22,7 @@ func TestPingPong(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			acts := sc.Handle(tc.msg)
+			acts := sc.OnEvent(nil, tc.msg)
 			if tc.want == "" {
 				if len(acts) != 0 {
 					t.Fatalf("ожидалось 0 действий, получено %v", acts)

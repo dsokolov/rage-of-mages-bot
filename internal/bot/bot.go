@@ -1,4 +1,4 @@
-// Package bot — ядро бота: связывает адаптер протокола, сценарий и консоль.
+// Package bot — ядро бота: связывает адаптер протокола, логику и консоль.
 package bot
 
 import (
@@ -15,6 +15,7 @@ import (
 
 	"rom-bot/internal/config"
 	"rom-bot/internal/game"
+	"rom-bot/internal/logic"
 	"rom-bot/internal/scenario"
 )
 
@@ -29,23 +30,32 @@ type Bot struct {
 	Console io.Reader
 
 	mu     sync.RWMutex
-	scen   scenario.Scenario
+	behav  scenario.Behavior
+	logic  *logic.Logic
 	cancel context.CancelFunc
 }
 
-// New создаёт бота и начальный сценарий из конфига.
+// New создаёт бота и начальное поведение из конфига.
 func New(cfg config.Config, client game.Client, log *slog.Logger, version string) (*Bot, error) {
 	b := &Bot{cfg: cfg, client: client, log: log, version: version}
-	sc, err := scenario.New(cfg.Bot.Scenario, b.deps())
+	beh, err := scenario.New(cfg.Bot.Scenario, b.deps())
 	if err != nil {
 		return nil, err
 	}
-	b.scen = sc
+	b.behav = beh
 	return b, nil
 }
 
 func (b *Bot) deps() scenario.Deps {
-	return scenario.Deps{BotName: b.cfg.Bot.Name, Version: b.version, Logger: b.log}
+	return scenario.Deps{
+		BotName: b.cfg.Bot.Name,
+		Version: b.version,
+		Settings: scenario.Settings{
+			Master:   b.cfg.Scenario.Master,
+			Distance: b.cfg.Scenario.Distance,
+			Band:     b.cfg.Scenario.Band,
+		},
+	}
 }
 
 // Run подключается к серверу, входит в игру и обрабатывает события,
@@ -73,6 +83,10 @@ func (b *Bot) Run(ctx context.Context) error {
 	if err := b.joinGame(ctx); err != nil {
 		return err
 	}
+
+	b.mu.Lock()
+	b.logic = logic.New(b.behav)
+	b.mu.Unlock()
 
 	go b.console()
 
@@ -134,8 +148,12 @@ func (b *Bot) handleEvent(ctx context.Context, ev game.Event) error {
 		b.log.Info("в игре", "игра", e.Game.Name)
 	case game.ChatMessage:
 		b.log.Info("чат", "от", e.Sender, "текст", e.Text)
-	case game.TurnStarted:
-		b.log.Debug("новый ход", "ход", e.Turn)
+	case game.WorldUpdated:
+		b.log.Debug("снимок мира", "свой", e.Self, "сущностей", len(e.Entities))
+	case game.EntityMoved:
+		b.log.Debug("сущность переместилась", "id", e.ID, "клетка", e.Pos)
+	case game.Tick:
+		b.log.Debug("тик", "значение", e.Value)
 	case game.Disconnected:
 		if e.Err != nil {
 			return fmt.Errorf("связь потеряна: %w", e.Err)
@@ -145,8 +163,12 @@ func (b *Bot) handleEvent(ctx context.Context, ev game.Event) error {
 		b.log.Debug("неизвестное событие", "тип", fmt.Sprintf("%T", ev))
 	}
 
-	for _, a := range b.currentScenario().Handle(ev) {
-		if err := b.send(ctx, a); err != nil {
+	l := b.currentLogic()
+	if l == nil {
+		return nil
+	}
+	for _, o := range l.Step(ev) {
+		if err := b.send(ctx, o); err != nil {
 			return err
 		}
 	}
@@ -157,16 +179,19 @@ func (b *Bot) send(ctx context.Context, a game.Action) error {
 	if err := b.client.Send(ctx, a); err != nil {
 		return fmt.Errorf("отправка действия %T: %w", a, err)
 	}
-	if s, ok := a.(game.Say); ok {
-		b.log.Info("сказано в чат", "текст", s.Text)
+	switch o := a.(type) {
+	case game.Say:
+		b.log.Info("сказано в чат", "текст", o.Text)
+	case game.MoveTo:
+		b.log.Info("приказ движения", "юнит", o.Unit, "клетка", o.To)
 	}
 	return nil
 }
 
-func (b *Bot) currentScenario() scenario.Scenario {
+func (b *Bot) currentLogic() *logic.Logic {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
-	return b.scen
+	return b.logic
 }
 
 func (b *Bot) stop() {
@@ -222,13 +247,16 @@ func (b *Bot) consoleScenario(name string) {
 		fmt.Println("доступные сценарии:", strings.Join(scenario.Names(), ", "))
 		return
 	}
-	sc, err := scenario.New(name, b.deps())
+	beh, err := scenario.New(name, b.deps())
 	if err != nil {
 		b.log.Error("смена сценария", "ошибка", err)
 		return
 	}
 	b.mu.Lock()
-	b.scen = sc
+	b.behav = beh
+	if b.logic != nil {
+		b.logic.SetBehavior(beh)
+	}
 	b.mu.Unlock()
 	b.log.Info("сценарий переключён", "сценарий", name)
 }

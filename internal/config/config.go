@@ -13,8 +13,9 @@ import (
 
 // Config — конфигурация бота (см. bot.example.toml).
 type Config struct {
-	Bot    Bot    `toml:"bot"`
-	Server Server `toml:"server"`
+	Bot      Bot      `toml:"bot"`
+	Server   Server   `toml:"server"`
+	Scenario Scenario `toml:"scenario"`
 }
 
 // Bot — параметры бота.
@@ -38,6 +39,16 @@ type Server struct {
 	// Login и Password — учётные данные для входа на сервер.
 	Login    string `toml:"login"`
 	Password string `toml:"password"`
+}
+
+// Scenario — параметры сценария поведения.
+type Scenario struct {
+	// Master — имя героя-хозяина (для follow).
+	Master string `toml:"master"`
+	// Distance — целевая дистанция до хозяина в клетках.
+	Distance int `toml:"distance"`
+	// Band — допуск кольца вокруг distance.
+	Band int `toml:"band"`
 }
 
 // Load читает и проверяет конфиг по указанному пути.
@@ -76,14 +87,45 @@ func (c Config) validate() error {
 		errs = append(errs, errors.New("не задано server.password"))
 	}
 	if c.Server.Protocol == "rom1" && strings.TrimSpace(c.Bot.Name) != "" {
-		enc, err := charset.Encode(c.Bot.Name)
-		switch {
-		case err != nil:
-			errs = append(errs, fmt.Errorf("bot.name: %w", err))
-		case len(enc) > charset.MaxNameBytes:
-			errs = append(errs, fmt.Errorf("bot.name: имя %q занимает %d байт в кодировке ROM, максимум %d",
-				c.Bot.Name, len(enc), charset.MaxNameBytes))
+		if err := checkRom1Name("bot.name", c.Bot.Name); err != nil {
+			errs = append(errs, err)
 		}
 	}
+	if c.Bot.Scenario == "follow" {
+		errs = append(errs, c.validateFollow()...)
+	}
 	return errors.Join(errs...)
+}
+
+func (c Config) validateFollow() []error {
+	var errs []error
+	master := strings.TrimSpace(c.Scenario.Master)
+	if master == "" {
+		errs = append(errs, errors.New("scenario.master: не задано имя хозяина"))
+	} else if c.Server.Protocol == "rom1" {
+		if err := checkRom1Name("scenario.master", master); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.Scenario.Distance < 1 {
+		errs = append(errs, fmt.Errorf("scenario.distance: дистанция %d меньше 1", c.Scenario.Distance))
+	}
+	if c.Scenario.Band < 0 {
+		errs = append(errs, fmt.Errorf("scenario.band: допуск %d меньше 0", c.Scenario.Band))
+	} else if c.Scenario.Band >= c.Scenario.Distance {
+		errs = append(errs, fmt.Errorf("scenario.band: допуск %d не меньше дистанции %d", c.Scenario.Band, c.Scenario.Distance))
+	}
+	return errs
+}
+
+func checkRom1Name(field, name string) error {
+	enc, err := charset.Encode(name)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%s: %w", field, err)
+	case len(enc) > charset.MaxNameBytes:
+		return fmt.Errorf("%s: имя %q занимает %d байт в кодировке ROM, максимум %d",
+			field, name, len(enc), charset.MaxNameBytes)
+	}
+	return nil
 }

@@ -1,10 +1,9 @@
-// Package scenario задаёт контракт сценария поведения бота и реестр сценариев.
-// Каждый сценарий живёт в своём подпакете и регистрируется из init().
+// Package scenario задаёт контракт поведения бота и реестр сценариев.
+// Каждое поведение живёт в своём подпакете и регистрируется из init().
 package scenario
 
 import (
 	"fmt"
-	"log/slog"
 	"sort"
 	"strings"
 	"sync"
@@ -12,28 +11,36 @@ import (
 	"rom-bot/internal/game"
 )
 
-// Deps — то, что сценарий знает о боте при создании.
+// Settings — параметры сценария из секции [scenario] конфига.
+type Settings struct {
+	Master   string
+	Distance int
+	Band     int
+}
+
+// Deps — то, что поведение знает о боте при создании.
 type Deps struct {
-	BotName string
-	Version string
-	Logger  *slog.Logger
+	BotName  string
+	Version  string
+	Settings Settings
 }
 
-// Scenario — поведение бота: на каждое событие возвращает действия.
-type Scenario interface {
+// Behavior — поведение бота: на каждое событие получает мир только для чтения
+// и возвращает приказы на этот шаг.
+type Behavior interface {
 	Name() string
-	Handle(ev game.Event) []game.Action
+	OnEvent(view game.WorldView, ev game.Event) []game.Order
 }
 
-// Factory создаёт сценарий для конкретного запуска бота.
-type Factory func(Deps) Scenario
+// Factory создаёт поведение для конкретного запуска бота.
+type Factory func(Deps) Behavior
 
 var (
 	mu        sync.RWMutex
 	factories = map[string]Factory{}
 )
 
-// Register добавляет сценарий в реестр.
+// Register добавляет поведение в реестр.
 func Register(name string, f Factory) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -43,8 +50,8 @@ func Register(name string, f Factory) {
 	factories[name] = f
 }
 
-// New создаёт сценарий по имени из конфига.
-func New(name string, d Deps) (Scenario, error) {
+// New создаёт поведение по имени из конфига.
+func New(name string, d Deps) (Behavior, error) {
 	mu.RLock()
 	f, ok := factories[name]
 	mu.RUnlock()

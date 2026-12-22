@@ -17,16 +17,16 @@ type Scenario struct {
 	version string
 }
 
-func New(d scenario.Deps) scenario.Scenario {
+func New(d scenario.Deps) scenario.Behavior {
 	return &Scenario{botName: d.BotName, version: d.Version}
 }
 
 func (s *Scenario) Name() string { return name }
 
-func (s *Scenario) Handle(ev game.Event) []game.Action {
+func (s *Scenario) OnEvent(_ game.WorldView, ev game.Event) []game.Order {
 	if _, ok := ev.(game.Joined); !ok {
 		return nil
 	}
 	text := fmt.Sprintf("Привет, бот %s %s подключился", s.botName, s.version)
-	return []game.Action{game.Say{Text: text}}
+	return []game.Order{game.Say{Text: text}}
 }

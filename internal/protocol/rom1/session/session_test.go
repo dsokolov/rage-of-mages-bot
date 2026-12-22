@@ -418,6 +418,47 @@ func TestJoinRefusedAfterProfile(t *testing.T) {
 	}
 }
 
+func TestSendMoveToRejected(t *testing.T) {
+	c2s, s2c := sessionFixtures(t)
+	ready := readyPayload(t)
+
+	s := newPipeSession(t, game.Config{Player: "Рениеста", Login: "test", Password: "test2"}, func(c net.Conn) error {
+		if err := joinBase(c, c2s, s2c); err != nil {
+			return err
+		}
+		if err := writeAll(c, s2c[1]); err != nil {
+			return err
+		}
+		if err := transport.WriteFrame(c, ready); err != nil {
+			return err
+		}
+		got, err := readRawFrame(c)
+		if err != nil {
+			return fmt.Errorf("чтение Say: %w", err)
+		}
+		if !bytes.Equal(got, c2s[8]) {
+			return fmt.Errorf("кадр Say не совпал с f8 c2s.bin (MoveTo не должен слать кадры)")
+		}
+		return nil
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Connect(ctx); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	if err := s.Join(ctx, "rom1"); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+
+	if err := s.Send(ctx, game.MoveTo{Unit: 0x0685, To: game.Position{X: 10, Y: 10}}); err == nil {
+		t.Fatal("MoveTo в rom1: ожидалась ошибка")
+	}
+	if err := s.Send(ctx, game.Say{Text: "hello bot"}); err != nil {
+		t.Fatalf("Say: %v", err)
+	}
+}
+
 func joinBase(c net.Conn, c2s, s2c [][]byte) error {
 	got, err := readRawFrame(c)
 	if err != nil {
